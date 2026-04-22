@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 200 15% 96%;
+    --foreground: 215 25% 15%;
+    --card: 0 0% 100%;
+    --card-foreground: 215 25% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 215 25% 15%;
+    --primary: 215 75% 45%;
+    --primary-foreground: 0 0% 98%;
+    --secondary: 185 15% 90%;
+    --secondary-foreground: 215 75% 45%;
+    --muted: 210 20% 90%;
+    --muted-foreground: 215 15% 45%;
+    --accent: 185 48% 65%;
+    --accent-foreground: 215 75% 45%;
+    --destructive: 0 70% 50%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 215 15% 88%;
+    --input: 215 15% 88%;
+    --ring: 215 75% 45%;
+    --radius: 0.75rem;
+    --success: 120 60% 40%;
+    --warning: 35 90% 55%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}

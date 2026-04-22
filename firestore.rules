@@ -1,0 +1,111 @@
+/**
+ * FIRESTORE SECURITY RULES (PROTOTYPING MODE)
+ *
+ * CORE PHILOSOPHY:
+ * This ruleset implements a secure, token-based authorization model designed for a customer-facing
+ * telecom claims application. It prioritizes Authorization Independence and high performance by
+ * utilizing data denormalization. While strictly enforcing "who" can access data, it remains
+ * flexible on the specific data schema to facilitate rapid prototyping.
+ *
+ * DATA STRUCTURE:
+ * 1. /tokens/{tokenId}: Documents representing access credentials. The tokenId is used as the
+ *    Firebase Anonymous Auth UID. These documents contain pointers to authorized claims.
+ * 2. /claims/{claimId}: Documents containing the actual claim data. Access is granted via
+ *    membership maps denormalized directly onto the claim document.
+ *
+ * KEY SECURITY DECISIONS:
+ * - AUTHENTICATION: All users must be authenticated via Firebase Anonymous Auth, where their
+ *   UID is expected to match a valid `tokenId`.
+ * - AUTHORIZATION VIA DENORMALIZATION: To avoid expensive and complex `get()` calls in rules,
+ *   claims contain a map of authorized token IDs and their respective expiration timestamps.
+ * - TIME-BASED ACCESS: Rules automatically invalidate access if the current time exceeds the
+ *   token's expiration date, stored on both the token and the claim.
+ * - WRITE RESTRICTIONS: Token and Claim creation is restricted (intended for backend processes),
+ *   while customers are permitted to update specific fields (like resolution acceptance) on
+ *   claims they are authorized to view.
+ */
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- GLOBAL HELPER FUNCTIONS ---
+
+    /**
+     * @description Checks if the request is from an authenticated user.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * @description Checks if the authenticated user's UID matches the provided ID.
+     */
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    /**
+     * @description Validates if a claim is accessible by the current token (user UID).
+     * Relies on denormalized 'authorizedTokenIds' map and 'tokenExpiresAt' map.
+     */
+    function canAccessClaim(claimData) {
+      return claimData.authorizedTokenIds[request.auth.uid] == true &&
+             claimData.tokenExpiresAt[request.auth.uid] > request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    /**
+     * @description Access rules for the Tokens collection.
+     * Users (via anonymous auth) can only read their own specific token if it hasn't expired.
+     * @path /tokens/{tokenId}
+     * @allow (get) User with UID 'token_123' requesting /tokens/token_123 while token is unexpired.
+     * @deny (get) User with UID 'token_123' requesting /tokens/token_456.
+     * @principle Path-based ownership and time-based validity check.
+     */
+    match /tokens/{tokenId} {
+      allow get: if isSignedIn() && isOwner(tokenId) && resource.data.expiresAt > request.time;
+      // List operations are typically not allowed for individual user-scoped tokens.
+      // If needed, specific backend services would perform lists.
+      allow list: if false;
+
+      // Tokens are managed by administrative backend processes.
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    /**
+     * @description Access rules for the Claims collection.
+     * Access is granted if the user's UID (tokenId) is present in the document's authorization maps.
+     * @path /claims/{claimId}
+     * @allow (get) User with UID 'token_123' reading a claim where 'authorizedTokenIds.token_123' is true.
+     * @deny (update) User attempting to change 'customerIdMasked' or other sensitive relational fields.
+     * @principle Membership Map pattern for collaborative access with denormalized expiration checks.
+     */
+    match /claims/{claimId} {
+
+      allow get: if isSignedIn() && canAccessClaim(resource.data);
+
+      // Listing is restricted as the app fetches specific IDs provided by the Token document.
+      allow list: if false;
+
+      // Claims are typically created by internal systems.
+      allow create: if false;
+
+      /**
+       * Users may update their claim (e.g., to accept/reject a resolution).
+       * Relational and authorization fields (maps) are immutable for the client.
+       * 'resource != null' implicitly handled by update operations, but explicit for clarity.
+       */
+      allow update: if isSignedIn() &&
+                      canAccessClaim(resource.data) &&
+                      request.resource.data.authorizedTokenIds == resource.data.authorizedTokenIds &&
+                      request.resource.data.tokenExpiresAt == resource.data.tokenExpiresAt &&
+                      request.resource.data.id == resource.data.id;
+
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "Token": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Token",
+      "type": "object",
+      "description": "Represents a secure access token used by customers to view their claims without traditional login. Each token is linked to one or more claims, allowing for multiple claims to be tracked under a single access point.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Token entity. This ID is embedded in the access URL."
+        },
+        "claimIds": {
+          "type": "array",
+          "description": "An array of unique identifiers for the claims associated with this token. (Relationship: Token 1:N Claim)",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "The timestamp indicating when this token was generated.",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "description": "The timestamp indicating when this token will expire and become invalid.",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "claimIds",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "Claim": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Claim",
+      "type": "object",
+      "description": "Represents a customer's telecom claim or ticket, detailing its current status, historical progression, proposed resolution, and associated details.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the Claim entity."
+        },
+        "customerName": {
+          "type": "string",
+          "description": "The full name of the customer associated with this claim."
+        },
+        "customerIdMasked": {
+          "type": "string",
+          "description": "A masked or anonymized identifier for the customer, used for privacy (e.g., 'XXXX-1234')."
+        },
+        "serviceType": {
+          "type": "string",
+          "description": "The type of service or product that the claim relates to (e.g., 'Internet', 'Móvil', 'Telefonía Fija')."
+        },
+        "status": {
+          "type": "string",
+          "description": "The current processing status of the claim, reflecting its position in the workflow.",
+          "format": "enum",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "The timestamp when the claim was initially created and registered.",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "The timestamp of the last significant update to the claim's status or core details.",
+          "format": "date-time"
+        },
+        "acceptedResolution": {
+          "type": "boolean",
+          "description": "Indicates the customer's decision on a proposed resolution. True if accepted, false if rejected/cancelled. Null if a decision is pending for a 'Resuelto' claim."
+        },
+        "resolutionText": {
+          "type": "string",
+          "description": "The detailed description of the proposed resolution, presented to the customer when the claim reaches 'Resuelto' status."
+        },
+        "issueDescription": {
+          "type": "string",
+          "description": "A comprehensive description of the customer's reported issue or complaint."
+        },
+        "assignedTeam": {
+          "type": "string",
+          "description": "The internal team or department currently assigned to manage and resolve the claim (e.g., 'Soporte Técnico', 'Atención al Cliente')."
+        },
+        "steps": {
+          "type": "array",
+          "description": "A chronological list of key milestones or status transitions the claim has undergone, used to construct the timeline view.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "description": "A collection of internal or external notes and updates associated with the claim, providing additional context or communication history.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "description": "A list of files or documents attached to the claim, such as evidence or supporting documentation.",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "customerName",
+        "customerIdMasked",
+        "serviceType",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "issueDescription",
+        "assignedTeam",
+        "steps"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/tokens/{tokenId}",
+        "definition": {
+          "entityName": "Token",
+          "schema": {
+            "$ref": "#/backend/entities/Token"
+          },
+          "description": "This collection stores unique access tokens. Each document's ID (`tokenId`) serves as the primary authorization credential for customers. When a user accesses the app via a URL containing a token, this `tokenId` is used for Firebase Anonymous Authentication, becoming the `request.auth.uid`. The document contains an array of `claimIds` that this token is authorized to access, and an `expiresAt` timestamp to enforce time-based access control directly within the security rules without external lookups (`get()`). This design ensures Authorization Independence for the token itself.",
+          "params": [
+            {
+              "name": "tokenId",
+              "description": "The unique identifier for the access token, which is also used as the anonymous user's UID for authorization."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/claims/{claimId}",
+        "definition": {
+          "entityName": "Claim",
+          "schema": {
+            "$ref": "#/backend/entities/Claim"
+          },
+          "description": "This collection holds detailed information for each customer claim. To achieve robust Authorization Independence and support Query-Ability Patterns (QAPs), each `Claim` document includes denormalized authorization fields: `authorizedTokenIds` (a map where keys are `tokenId`s and values are `true` if authorized) and `tokenExpiresAt` (a map where keys are `tokenId`s and values are the corresponding token's `expiresAt` timestamp). These denormalized fields allow Firestore security rules to directly verify access for `request.auth.uid` (the `tokenId`) and token validity without requiring `get()` calls to the `/tokens` collection. This design simplifies security rules, enables atomic writes when linking claims to a new token, and allows for efficient, secure retrieval of individual claims based on the `claimIds` provided by a valid token.",
+          "params": [
+            {
+              "name": "claimId",
+              "description": "The unique identifier for a customer's telecom claim."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The proposed Firestore structure utilizes two primary collections: /tokens and /claims. This design is meticulously crafted to adhere to the core design principles, especially Authorization Independence and Query-Ability Patterns (QAPs), ensuring a secure, scalable, and debuggable system for the customer-facing claims tracking application.\n\n1. Authorization Independence via Denormalization:\n    *   Problem Statement: The application's access model relies on a unique URL token (tokenId) to view associated claims, without traditional user authentication. A naive approach would involve a security rule on /claims/{claimId} that performs a get() call to /tokens/{tokenId} to check if the claimId is present in the token's claimIds array and if the token is unexpired. This violates the critical Authorization Independence principle, leading to complex, non-atomic rules and potential performance issues.\n    *   Solution - Denormalization: To eliminate get() calls in security rules for /claims/{claimId}, we denormalize the authorization context directly onto each Claim document.\n        *   Each Claim document will include a map named authorizedTokenIds (e.g., {'abc123': true, 'xyz789': true}). This map explicitly lists all tokenId's that are authorized to read this specific claim.\n        *   Additionally, each Claim document will include a map named tokenExpiresAt (e.g., {'abc123': <timestamp>, 'xyz789': <timestamp>}). This map stores the expiration timestamp for each authorized token, allowing direct validation of token expiry for the specific claim being accessed.\n        *   When a new Token is created by the backend and linked to Claim's, a single batched write operation will:\n            1.  Create the /tokens/{tokenId} document.\n            2.  For each linked claimId, update the corresponding /claims/{claimId} document by adding the tokenId to its authorizedTokenIds map and the token's expiresAt timestamp to its tokenExpiresAt map.\n    *   Impact on Security Rules: With this denormalization, the security rule for /claims/{claimId} can directly check: allow read: if resource.data.authorizedTokenIds[request.auth.uid] == true && resource.data.tokenExpiresAt[request.auth.uid] > request.time; This rule is fully independent, operating solely on the resource.data of the Claim document itself and the request.auth.uid (which is the tokenId after anonymous sign-in). It avoids any get() operations, making it atomic, highly performant, and easy to debug.\n\n2. Query-Ability Patterns (QAPs) Support:\n    *   The application flow mandates that a user first accesses the app via a tokenId from the URL. The client-side application then performs a get() operation on /tokens/{tokenId}.\n    *   Upon successful retrieval and validation of the token (handled by rules on /tokens/{tokenId}), the application extracts the claimIds array from the Token document.\n    *   Subsequently, the client initiates individual get() calls for each specific claimId (e.g., db.collection('claims').doc(claimId).get()).\n    *   No list filtering: Crucially, the application does not perform list operations (e.g., db.collection('claims').where(...)) that would require complex filtering by security rules. Since the client explicitly fetches individual documents by known IDs, the QAP principle is naturally supported. Each get() request for a Claim document is individually authorized using the denormalized fields, ensuring that rules are not used as filters but as strict access gates.\n\n3. Structural Segregation:\n    *   Both /tokens and /claims collections exhibit a homogeneous security posture.\n        *   /tokens/{tokenId} documents are private, readable only by the tokenId that matches request.auth.uid, and only if the token is not expired.\n        *   /claims/{claimId} documents are private, readable only by request.auth.uid's listed in their authorizedTokenIds map, and only if the corresponding token is unexpired.\n    *   There's no mixing of public and private data or different access levels within these collections, which greatly simplifies security rules.\n\n4. Access Modeling:\n    *   Private Data (Token): The /tokens/{tokenId} path uses path-based ownership, where the tokenId (acting as request.auth.uid) directly identifies the owner/accessor.\n    *   Collaborative Data (Claim): While Claim's are conceptually owned by a customer, their access through tokens is modeled using the \"Membership Map\" pattern (authorizedTokenIds and tokenExpiresAt maps) to allow multiple tokens (if needed) to grant access to the same claim.\n\n5. Data Clarity and Predictability:\n    *   The Claim entity's status field is designed as a Finite State Machine, ensuring clear and explicit state modeling.\n    *   The steps array within Claim documents uses a predictable schema (key, label, description, timestamp, state), avoiding dynamic keys.\n    *   Wildcards like {tokenId} and {claimId} are semantic, enhancing readability and maintainability.\n\nBy rigorously applying these principles, this Firestore structure provides a highly secure, performant, and maintainable foundation for the ConsultaTel application, particularly for its unique token-based access model."
+  }
+}
